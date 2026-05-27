@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GPS Diagnostics (AMap vs H5)</title>
+
+    <script type="text/javascript">
+        window._AMapSecurityConfig = { securityJsCode: '2cd5a30a5eb345d1705de9a200c78e29' };
+    </script>
+    <script type="text/javascript" src="https://webapi.amap.com/maps?v=2.0&key=4ec0d9b0ef7e1b669693f139c5409a41&plugin=AMap.Geolocation"></script>
+    
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; background: #111; color: #fff;}
+        #map { width: 100%; height: 50vh; }
+        .controls { padding: 10px; display: flex; gap: 10px; justify-content: center; background: #222;}
+        button { padding: 12px 20px; font-size: 14px; font-weight: bold; border-radius: 8px; border: none; cursor: pointer; color: white;}
+        #btn-amap { background: #3b82f6; }
+        #btn-h5 { background: #10b981; }
+        #log-panel { height: 40vh; overflow-y: auto; padding: 10px; font-family: monospace; font-size: 13px; line-height: 1.5; background: #000; color: #0f0; border-top: 2px solid #333;}
+        .log-entry { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed #333;}
+        .error { color: #ef4444; }
+        .info { color: #facc15; }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div class="controls">
+    <button id="btn-amap" onclick="testAMap()">Test AMap (高德)</button>
+    <button id="btn-h5" onclick="testH5()">Test Raw H5 (原生)</button>
+</div>
+<div id="log-panel" id="logs">
+    <div style="color:white">Waiting for commands...<br>(Remember to test on Mobile with HTTPS for real GPS)</div>
+</div>
+
+<script>
+    const map = new AMap.Map('map', { zoom: 14, center: [118.77, 32.05] });
+    let amapMarker = new AMap.Marker({ map: map, icon: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png', offset: new AMap.Pixel(-9, -31) });
+    let h5Marker = new AMap.Marker({ map: map, icon: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png', offset: new AMap.Pixel(-9, -31) });
+
+    function logInfo(title, data, isError = false) {
+        const panel = document.getElementById('log-panel');
+        const d = new Date();
+        const timeStr = `${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
+        let html = `<div class="log-entry ${isError ? 'error' : ''}">
+            <strong style="color:white">[${timeStr}] ${title}</strong><br>`;
+        if (typeof data === 'object') {
+            for (let k in data) html += `> ${k}: ${data[k]}<br>`;
+        } else {
+            html += `> ${data}`;
+        }
+        html += `</div>`;
+        panel.innerHTML = html + panel.innerHTML;
+    }
+
+    let globalGeo = null;
+
+    function testAMap() {
+        logInfo("AMap Status", "<span class='info'>Starting AMap Geolocation...</span>");
+        if (!globalGeo) {
+            globalGeo = new AMap.Geolocation({
+                enableHighAccuracy: true,
+                timeout: 5000, 
+                maximumAge: 0, 
+                convert: true // 开启转换测试
+            });
+        }
+
+        globalGeo.getCurrentPosition((status, res) => {
+            if (status === 'complete') {
+                logInfo("AMap SUCCESS (Blue Marker)", {
+                    "Type": res.location_type || "Unknown",
+                    "Accuracy": `${res.accuracy} meters`,
+                    "Lng/Lat": `${res.position.lng.toFixed(6)}, ${res.position.lat.toFixed(6)}`,
+                    "Info": res.info
+                });
+                const pos = [res.position.lng, res.position.lat];
+                amapMarker.setPosition(pos);
+                map.setCenter(pos);
+            } else {
+                logInfo("AMap ERROR", {
+                    "Message": res.message,
+                    "Info": res.info
+                }, true);
+            }
+        });
+    }
+
+    function testH5() {
+        logInfo("H5 Status", "<span class='info'>Starting Raw HTML5 Geolocation...</span>");
+        if (!navigator.geolocation) {
+            logInfo("H5 ERROR", "Geolocation is not supported by your browser.", true);
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                logInfo("H5 SUCCESS (Red Marker - WGS84)", {
+                    "Accuracy": `${position.coords.accuracy} meters`,
+                    "Lng/Lat": `${position.coords.longitude.toFixed(6)}, ${position.coords.latitude.toFixed(6)}`,
+                    "Speed": position.coords.speed || "null",
+                    "Provider": "Browser Raw Hardware"
+                });
+                const pos = [position.coords.longitude, position.coords.latitude];
+                h5Marker.setPosition(pos);
+                
+                // 注意：原生返回的其实是绝不可在中国地图上直接展示的 WGS-84。
+                // 如果偏移了，就在这里看出来偏差。如果没偏移，说明浏览器提前转成了 GCJ-02。
+                map.setCenter(pos);
+            },
+            (error) => {
+                let msg = "";
+                switch(error.code) {
+                    case error.PERMISSION_DENIED: msg = "User denied the request (1)"; break;
+                    case error.POSITION_UNAVAILABLE: msg = "Location information is unavailable (2)"; break;
+                    case error.TIMEOUT: msg = "The request to get user location timed out (3)"; break;
+                    case error.UNKNOWN_ERROR: msg = "An unknown error occurred (4)"; break;
+                }
+                logInfo(`H5 ERROR [Code: ${error.code}]`, msg, true);
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 5000,
+                maximumAge: 0
+            }
+        );
+    }
+</script>
+
+</body>
+</html>

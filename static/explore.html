@@ -1,0 +1,1572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GeoDrama</title>
+
+    <script type="text/javascript">
+        window._AMapSecurityConfig = { securityJsCode: '2cd5a30a5eb345d1705de9a200c78e29' };
+    </script>
+    <script type="text/javascript"
+        src="https://webapi.amap.com/maps?v=2.0&key=4ec0d9b0ef7e1b669693f139c5409a41&plugin=AMap.Geocoder"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Noto+Serif+SC:wght@500;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* 样式保持不变 */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+            --glass-bg: rgba(255, 255, 255, 0.7);
+            --glass-border: rgba(255, 255, 255, 0.4);
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --shadow: 0 8px 32px rgba(31, 38, 135, 0.1);
+        }
+
+        body,
+        html {
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            font-family: 'Outfit', sans-serif;
+            background: #000; /* 黑底色衬托AR悬浮感 */
+            overflow: hidden;
+        }
+
+        #map-container {
+            position: absolute;
+            bottom: max(150px, 15vh); /* 悬浮在被压扁的底盒上方 */
+            left: 50%;
+            transform: translateX(-50%);
+            width: 320px;
+            height: 320px;
+            /* 恢复真正的正面视角，取消 rotateX/rotateZ */
+            /* 锋利的建筑学边缘和极其硬朗的无模糊投影 */
+            border-radius: 0px; 
+            border: 3px solid #0f172a;
+            box-shadow: 
+                1px 1px 0px #334155,
+                2px 2px 0px #334155,
+                3px 3px 0px #334155,
+                4px 4px 0px #334155,
+                5px 5px 0px #334155,
+                6px 6px 0px #334155,
+                7px 7px 0px #334155,
+                8px 8px 0px #334155,
+                9px 9px 0px #334155,
+                10px 10px 0px #334155,
+                11px 11px 0px #0f172a,
+                12px 12px 0px #0f172a,
+                13px 13px 0px #0f172a;
+            z-index: 10;
+        }
+
+        /* 浮空立体小人容器 */
+        #avatar-overlay {
+            position: absolute;
+            bottom: calc(max(150px, 15vh) + 160px); /* 悬浮在正面地图中心的正上方一点 */
+            left: 50%;
+            transform: translate(-50%, 50%);
+            z-index: 200;
+            pointer-events: none;
+            perspective: 800px; /* 为了内部 3D 渲染 */
+        }
+
+        /* 3D 立体赛博朋克光锥 / 无人机 */
+        .avatar-cube {
+            position: relative;
+            width: 40px;
+            height: 40px;
+            transform-style: preserve-3d;
+            animation: float-cube 3s ease-in-out infinite;
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform: rotateX(-20deg) rotateY(45deg);
+        }
+        .cube-face {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background: rgba(99, 102, 241, 0.4);
+            border: 2px solid #a855f7;
+            box-shadow: inset 0 0 10px rgba(99, 102, 241, 0.8), 0 0 15px rgba(168, 85, 247, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .cube-front  { transform: translateZ(20px); }
+        .cube-back   { transform: rotateY(180deg) translateZ(20px); }
+        .cube-right  { transform: rotateY(90deg) translateZ(20px); }
+        .cube-left   { transform: rotateY(-90deg) translateZ(20px); }
+        .cube-top    { transform: rotateX(90deg) translateZ(20px); background: rgba(99, 102, 241, 0.8); }
+        .cube-bottom { transform: rotateX(-90deg) translateZ(20px); }
+
+        @keyframes float-cube {
+            0%, 100% { top: 0px; }
+            50% { top: -15px; }
+        }
+
+        /* 地图表面原本的小人变成一个小圆点 */
+        .simple-dot {
+            width: 12px;
+            height: 12px;
+            background: #6366f1;
+            border: 2px solid white;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(99, 102, 241, 0.8);
+        }
+
+        /* --- Minimalist AR HUD --- */
+        header {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            z-index: 100;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+
+        .logo-text {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: #ffffff;
+            letter-spacing: 2px;
+        }
+
+        .logo-text span {
+            color: #38bdf8;
+        }
+
+        header .lang-switch {
+            pointer-events: auto;
+            display: flex;
+            gap: 10px;
+        }
+
+        .hud-btn {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid #38bdf8;
+            color: #38bdf8;
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            font-size: 0.8rem;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            transition: all 0.3s ease;
+        }
+        
+        .hud-btn:hover {
+            background: rgba(56, 189, 248, 0.2);
+        }
+
+        .monitor-panel {
+            position: absolute;
+            left: 20px;
+            top: 85px;
+            z-index: 100;
+            width: 240px;
+            /* 没有任何背景和边框，纯净的悬浮文字 HUD */
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.6);
+            text-shadow: 1px 1px 4px rgba(0,0,0,0.9);
+            pointer-events: none;
+        }
+
+        .mon-val {
+            color: #38bdf8;
+            font-weight: 800;
+            text-shadow: 0 0 5px rgba(56, 189, 248, 0.5);
+        }
+
+        #mini-logs {
+            margin-top: 12px;
+            height: 80px;
+            overflow: hidden;
+            color: #7dd3fc;
+            line-height: 1.6;
+        }
+
+        .side-tools {
+            position: absolute;
+            right: 15px;
+            top: 85px;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .tool-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .tool-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: #64748b;
+        }
+
+        .tool-btn {
+            width: 48px;
+            height: 48px;
+            border-radius: 16px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+            color: #475569;
+            border: 1px solid var(--glass-border);
+            box-shadow: var(--shadow);
+        }
+
+        .tool-btn.active {
+            background: var(--primary-gradient);
+            color: white;
+            border: none;
+        }
+
+        .narrative-panel {
+            position: absolute;
+            bottom: 25px;
+            left: 5vw;
+            width: 90vw;
+            box-sizing: border-box;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 2px solid #0f172a;
+            box-shadow: 4px 4px 0px #0f172a;
+            border-radius: 0px;
+            padding: 12px 20px;
+            display: flex;
+            flex-direction: column;
+            max-height: 120px;
+        }
+
+        .narrative-content {
+            font-family: 'Noto Serif SC', serif;
+            font-size: 0.95rem;
+            line-height: 1.5;
+            color: #1e293b;
+            overflow-y: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
+            -webkit-box-orient: vertical;
+            margin-bottom: 8px;
+        }
+
+        .footer-metrics {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 10px;
+            border-top: 1px solid rgba(0, 0, 0, 0.08);
+        }
+
+        .loc-info {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 700;
+            font-size: 0.75rem;
+            color: #6366f1;
+        }
+
+        .trajectory-track {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.65rem;
+            color: #94a3b8;
+            max-width: 60%;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .track-node {
+            color: #cbd5e1;
+        }
+
+        .marker-tip {
+            position: absolute;
+            top: -35px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 4px 10px;
+            border-radius: 10px;
+            font-size: 11px;
+            color: #6366f1;
+            font-weight: 700;
+            white-space: nowrap;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        /* 侧拉大画幅取景框（靠左） */
+        .camera-drawer {
+            position: fixed;
+            left: -240px;
+            /* 完全隐藏 */
+            top: 25%;
+            width: 240px;
+            height: 320px;
+            background: rgba(255, 255, 255, 0.2);
+            /* 降低不透明度增强毛玻璃感 */
+            backdrop-filter: blur(25px) saturate(180%);
+            -webkit-backdrop-filter: blur(25px) saturate(180%);
+            border-top-right-radius: 24px;
+            border-bottom-right-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-left: none;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), inset 0 0 15px rgba(255, 255, 255, 0.2);
+            z-index: 1000;
+            transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            /* 更平滑的曲线 */
+            display: flex;
+            align-items: center;
+        }
+
+        .camera-drawer.open {
+            left: 0;
+        }
+
+        .drawer-handle {
+            position: absolute;
+            right: -40px;
+            /* 悬挂在抽屉右侧的把手 */
+            top: 50%;
+            transform: translateY(-50%);
+            width: 40px;
+            height: 80px;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(10px);
+            border-top-right-radius: 16px;
+            border-bottom-right-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-left: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            box-shadow: 4px 0px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        .drawer-handle i {
+            color: #6366f1;
+            font-size: 1.2rem;
+            transition: all 0.4s ease;
+        }
+
+        .camera-drawer.open .drawer-handle i {
+            transform: scale(1.1);
+            color: #f43f5e;
+        }
+
+        .drawer-content {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            padding: 12px 12px 12px 0;
+            box-sizing: border-box;
+            border-top-left-radius: inherit;
+            border-bottom-left-radius: inherit;
+            overflow: hidden;
+        }
+
+        .drawer-content video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 18px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: #000;
+        }
+
+        /* 历史重构覆盖层 */
+        #reconstructed-layer {
+            position: absolute;
+            top: 12px;
+            left: 0;
+            right: 12px;
+            bottom: 12px;
+            border-radius: 14px;
+            background-size: cover;
+            background-position: center;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        #reconstructed-layer.show {
+            opacity: 1;
+            pointer-events: auto;
+            /* 允许点击关闭按钮 */
+        }
+
+        /* 关闭重构图片按钮 */
+        .close-reconstruct-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 30px;
+            height: 30px;
+            background: rgba(0, 0, 0, 0.5);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            display: none;
+            /* 默认隐藏 */
+        }
+
+        #reconstructed-layer.show .close-reconstruct-btn {
+            display: flex;
+        }
+
+        /* “Imagine” 创作按钮 */
+        .imagine-btn {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 10px 24px;
+            background: rgba(99, 102, 241, 0.4);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 30px;
+            color: white;
+            font-weight: 700;
+            font-size: 0.8rem;
+            letter-spacing: 1px;
+            cursor: pointer;
+            z-index: 15;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .imagine-btn:active {
+            transform: translateX(-50%) scale(0.95);
+            background: rgba(99, 102, 241, 0.6);
+        }
+
+        .imagine-btn i {
+            font-size: 0.9rem;
+        }
+
+        .drawer-overlay-text {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            pointer-events: none;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        /* 删除原有 marker 复杂样式，仅保留基础动画容器若需要 */
+
+        /* 动态光圈涟漪效果 */
+        .marker-icon::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: 30px;
+            height: 30px;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.6) 0%, rgba(99, 102, 241, 0) 70%);
+            border-radius: 50%;
+            z-index: -1;
+            animation: ripple 2s infinite;
+        }
+
+        @keyframes bounce {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-8px);
+            }
+        }
+
+        @keyframes ripple {
+            0% {
+                width: 20px;
+                height: 20px;
+                opacity: 0.8;
+            }
+
+            100% {
+                width: 70px;
+                height: 70px;
+                opacity: 0;
+            }
+        }
+
+        .spinner {
+            color: #6366f1;
+            font-size: 0.9rem;
+            display: none;
+        }
+
+        .prefetch-badge {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 0.5rem;
+            color: #22c55e;
+            font-weight: 700;
+            opacity: 0;
+            transition: 0.5s;
+        }
+
+        .loading-text {
+            color: var(--text-muted);
+            opacity: 0.6;
+            animation: pulse-faint 2s infinite ease-in-out;
+            font-style: italic;
+        }
+
+        @keyframes pulse-faint {
+            0% {
+                opacity: 0.4;
+            }
+
+            50% {
+                opacity: 0.7;
+            }
+
+            100% {
+                opacity: 0.4;
+            }
+        }
+
+        .narrative-line {
+            display: inline;
+            transition: all 0.4s ease;
+            padding: 2px 0;
+            border-radius: 4px;
+        }
+
+        .narrative-line.active {
+            background: rgba(99, 102, 241, 0.15);
+            color: #6366f1;
+            font-weight: 700;
+            text-shadow: 0 0 1px rgba(99, 102, 241, 0.2);
+        }
+
+        /* 空间感知雷达波纹 (红色) */
+        .perception-halo {
+            width: 40px;
+            height: 40px;
+            background: radial-gradient(circle, rgba(239, 68, 68, 0.5) 0%, rgba(239, 68, 68, 0) 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: ripple 2.5s ease-out forwards;
+        }
+
+        @keyframes ripple {
+            0% {
+                transform: scale(0.2);
+                opacity: 0.8;
+            }
+
+            100% {
+                transform: scale(3.5);
+                opacity: 0;
+            }
+        }
+
+        /* 🔮 POI 真实坐标点紫色显影特效 */
+        .poi-highlight {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.4) 0%, rgba(139, 92, 246, 0) 70%);
+            border: 2px solid rgba(139, 92, 246, 0.6);
+            animation: poi-ripple 3s ease-out infinite;
+        }
+
+        @keyframes poi-ripple {
+            0% {
+                transform: scale(0.5);
+                opacity: 0.8;
+            }
+
+            100% {
+                transform: scale(1.5);
+                opacity: 0;
+            }
+        }
+
+        /* 自动停止确认弹窗 */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 9999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-overlay.show {
+            display: flex;
+        }
+
+        .modal-box {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 25px;
+            border-radius: 20px;
+            text-align: center;
+            width: 80%;
+            max-width: 320px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            font-family: inherit;
+        }
+
+        .modal-title {
+            font-weight: 700;
+            margin-bottom: 12px;
+            color: #1e293b;
+            font-size: 1.1rem;
+        }
+
+        .modal-countdown {
+            color: #f43f5e;
+            font-size: 1.8rem;
+            margin-bottom: 25px;
+            font-weight: 800;
+        }
+
+        .modal-btns {
+            display: flex;
+            justify-content: space-around;
+            gap: 12px;
+        }
+
+        .modal-btn {
+            flex: 1;
+            padding: 12px;
+            border-radius: 12px;
+            border: none;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .modal-btn:active {
+            transform: scale(0.95);
+        }
+
+        .btn-yes {
+            background: var(--primary-gradient);
+            color: white;
+        }
+
+        .btn-no {
+            background: #e2e8f0;
+            color: #475569;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- 身份识别弹窗 -->
+    <div id="login-modal" class="modal-overlay show" style="z-index: 99999; backdrop-filter: blur(20px);">
+        <div class="modal-box" style="width: 85%;">
+            <h3 style="margin-top:0; color: #1e293b; letter-spacing: -0.5px;">Identity Protocol</h3>
+            <p style="font-size: 0.8rem; color: #64748b; margin-bottom: 20px;">Select your observer identity</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 15px;" id="volunteer-btns">
+            </div>
+            <input type="text" id="custom-username" placeholder="Custom Identity..." style="width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #cbd5e1; margin-bottom: 15px; box-sizing: border-box; text-align: center; font-family: 'Outfit'; font-weight: 600; color: #6366f1;">
+            <button class="tool-btn" style="width: 100%; justify-content: center; background: var(--primary-gradient); color: white; padding: 14px; font-size: 0.9rem;" onclick="enterSystem()">Enter Matrix</button>
+        </div>
+    </div>
+
+    <!-- 自动停止询问弹窗 -->
+    <div id="continue-modal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-title">漫游已持续 2 分钟<br>是否继续探索？</div>
+            <div class="modal-countdown" id="modal-countdown">10s</div>
+            <div class="modal-btns">
+                <button class="modal-btn btn-yes" onclick="handleModalResponse(true)">是</button>
+                <button class="modal-btn btn-no" onclick="handleModalResponse(false)">否</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 侧拉大画幅取景框已被移除 (AR模式下全屏视频即为取景框) -->
+    <div id="camera-drawer" class="camera-drawer" style="display: none !important;">
+    </div>
+
+    <!-- The Map Base -->
+    <div id="map-container"></div>
+
+    <!-- The Floating 3D Cyberspace Cube Avatar -->
+    <div id="avatar-overlay">
+        <div class="avatar-cube" id="avatar-3d-model">
+            <div class="cube-face cube-front"></div>
+            <div class="cube-face cube-back"></div>
+            <div class="cube-face cube-right"></div>
+            <div class="cube-face cube-left"></div>
+            <div class="cube-face cube-top"></div>
+            <div class="cube-face cube-bottom"></div>
+        </div>
+    </div>
+
+    <div class="monitor-panel">
+        <div style="display:flex; justify-content:space-between">
+            <span>NETWORK: <span class="mon-val" id="stat-latency">--</span>ms</span>
+            <span>VOICE: <span class="mon-val" id="stat-len">--</span>s</span>
+        </div>
+        <div id="mini-logs">> SYSTEM READY</div>
+    </div>
+
+    <header>
+        <div class="logo-text">GEO<span>DRAMA</span></div>
+        <div class="lang-switch">
+            <button class="hud-btn" onclick="window.location.href='index.html'"><i class="fas fa-satellite"></i> 2D MAP</button>
+        </div>
+    </header>
+
+    <div class="side-tools">
+        <!-- 定位按钮已自动触发，在此模式下隐藏 -->
+        <div class="tool-wrapper">
+            <button class="tool-btn" id="loop-btn" onclick="toggleLoop()"><i class="fas fa-play"></i></button>
+            <span class="tool-label" id="label-run">播放</span>
+        </div>
+        <div class="tool-wrapper">
+            <button class="tool-btn" onclick="clearTracks()"><i class="fas fa-trash-can"></i></button>
+            <span class="tool-label" id="label-clear">清除轨迹</span>
+        </div>
+    </div>
+    <!-- 全屏 AR 摄像头流背景 -->
+    <video id="v-stream"
+        style="position:absolute; top:0; left:0; width:100vw; height:100vh; object-fit:cover; z-index:0; pointer-events:none;"
+        autoplay playsinline muted></video>
+    <canvas id="v-canvas" style="display:none"></canvas>
+
+    <div class="narrative-panel" id="main-panel">
+        <div class="prefetch-badge" id="prefetch-ui">● LIVE STORYTELLING ACTIVATED</div>
+        <div class="narrative-content" id="box">开始漫游，激活空间的沉默叙事...</div>
+
+        <div class="footer-metrics">
+            <div class="loc-info">
+                <i class="fas fa-map-pin"></i> <span id="current-loc">坐标待定</span>
+            </div>
+            <div class="trajectory-track" id="track-path"></div>
+            <i id="spinner" class="fas fa-circle-notch fa-spin spinner"></i>
+        </div>
+    </div>
+
+    <audio id="player"></audio>
+
+    <script>
+        let currentUsername = "";
+        let map, marker, geocoder, polyline;
+        let currentLang = 'zh';
+        let isLooping = false;
+        let isEngineRunning = false;
+        let audioQueue = [];
+        let isAudioPlaying = false;
+        let path = [];
+        let recentLocations = [];
+        let autoStopTimer = null;
+        let cooldownTimer = null;
+        let isCoolingDown = false;
+        let lastVisualB64 = null;
+        let traceInterval = null;
+        let loadingCountdownTimer = null;
+
+        let isTracking = false; // 🎯 改回false，以至于加载自动调用locate时能激活追踪模式
+        let poiHighlightMarkers = []; // 🎯 新增：保存高亮的 Marker 数组
+
+        let promptTimer = null;
+        let modalCountdownInterval = null;
+        let modalRemainingTime = 10;
+
+        // --- Identity Modal Logic ---
+        window.addEventListener('DOMContentLoaded', () => {
+            const btnContainer = document.getElementById('volunteer-btns');
+            if (btnContainer) {
+                for(let i=1; i<=6; i++) {
+                    const btn = document.createElement('button');
+                    btn.className = 'tool-btn';
+                    btn.style.justifyContent = 'center';
+                    btn.style.fontSize = '0.75rem';
+                    btn.style.padding = '8px';
+                    btn.innerText = `Volunteer ${i}`;
+                    btn.onclick = () => {
+                        document.getElementById('custom-username').value = `Volunteer${i}`;
+                    };
+                    btnContainer.appendChild(btn);
+                }
+            }
+        });
+
+        function enterSystem() {
+            const val = document.getElementById('custom-username').value.trim();
+            if (!val) {
+                alert("Please select or enter an identity!");
+                return;
+            }
+            currentUsername = val;
+            document.getElementById('login-modal').classList.remove('show');
+            postLog(`Identity verified: ${currentUsername}`);
+            
+            // Start Camera
+            initCamera();
+        }
+
+        function toggleCameraDrawer() {
+            const drawer = document.getElementById('camera-drawer');
+            drawer.classList.toggle('open');
+
+            if (!drawer.classList.contains('open')) {
+                // 关闭时清除重构层
+                const layer = document.getElementById('reconstructed-layer');
+                layer.classList.remove('show');
+                layer.style.backgroundImage = 'none';
+            }
+        }
+
+        async function reconstructHistory() {
+            const btn = document.getElementById('imagine-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> IMAGINING...';
+
+            // 1. 捕获当前视觉
+            await captureVision();
+            if (!lastVisualB64) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> IMAGINE';
+                return;
+            }
+
+            const layer = document.getElementById('reconstructed-layer');
+
+            try {
+                const res = await fetchWithSession('/api/reconstruct', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        image_base64: lastVisualB64,
+                        session_id: SESSION_ID,
+                        username: currentUsername
+                    })
+                });
+
+                const data = await res.json();
+                if (data.status === 'success' && data.image) {
+                    layer.style.backgroundImage = `url(data:image/jpeg;base64,${data.image})`;
+                    layer.classList.add('show');
+                    postLog("History reconstructed successfully");
+                    // 图片保持显示，直到用户点击小叉号
+                } else {
+                    console.error("Reconstruction failed:", data.message);
+                    postLog("Reconstruction Failed");
+                }
+            } catch (e) {
+                console.error("Reconstruct API Error:", e);
+                postLog("API Error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> IMAGINE';
+            }
+        }
+
+        function closeReconstruction(event) {
+            event.stopPropagation(); // 阻止点击事件冒泡
+            const layer = document.getElementById('reconstructed-layer');
+            layer.classList.remove('show');
+            setTimeout(() => { layer.style.backgroundImage = 'none'; }, 800);
+        }
+
+        // 弹窗相关逻辑
+        function startWanderTimer() {
+            clearWanderTimer();
+            // 120秒 (2分钟) 后弹窗询问
+            promptTimer = setTimeout(() => {
+                showContinueModal();
+            }, 120000);
+        }
+
+        function clearWanderTimer() {
+            if (promptTimer) clearTimeout(promptTimer);
+            if (modalCountdownInterval) clearInterval(modalCountdownInterval);
+            document.getElementById('continue-modal').classList.remove('show');
+        }
+
+        function showContinueModal() {
+            document.getElementById('continue-modal').classList.add('show');
+            modalRemainingTime = 10;
+            document.getElementById('modal-countdown').innerText = `${modalRemainingTime}s`;
+
+            modalCountdownInterval = setInterval(() => {
+                modalRemainingTime--;
+                document.getElementById('modal-countdown').innerText = `${modalRemainingTime}s`;
+                if (modalRemainingTime <= 0) {
+                    handleModalResponse(false); // 10秒不操作，自动停止
+                }
+            }, 1000);
+        }
+
+        function handleModalResponse(wantsToContinue) {
+            clearWanderTimer();
+            if (wantsToContinue) {
+                // 点击继续，重新开始 300 秒计时
+                startWanderTimer();
+            } else {
+                // 点击停止，执行关闭逻辑
+                stopInternal(true);
+            }
+        }
+
+        // --- SESSION ID GENERATOR ---
+        function uuidv4() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+                var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        const SESSION_ID = uuidv4();
+        console.log("Current Session ID:", SESSION_ID);
+
+        async function fetchWithSession(url, options = {}) {
+            if (!options.headers) {
+                options.headers = {};
+            }
+            options.headers['X-Session-ID'] = SESSION_ID;
+            return fetch(url, options);
+        }
+        // -----------------------------------
+
+        const UI_STRINGS = {
+            zh: {
+                loc: '定位', run: '播放', stop: '停止', clear: '清除轨迹',
+                loading_sense: '正在进行空间感知...',
+                sys_stopped: '叙事已暂停',
+                cooling: '冷却中'
+            }
+        };
+
+        map = new AMap.Map('map-container', {
+            zoom: 17, 
+            center: [118.78, 32.05], 
+            viewMode: '3D', 
+            pitch: 50, 
+            rotation: 10, 
+            lang: 'zh_cn',
+            mapStyle: 'amap://styles/darkblue'
+        });
+        geocoder = new AMap.Geocoder({ extensions: 'all', radius: 80 });
+
+        const markerDiv = document.createElement('div');
+        markerDiv.className = 'custom-marker';
+        markerDiv.innerHTML = `
+            <div class="marker-tip" id="marker-loc">📍 正在定位...</div>
+            <i class="fas fa-walking marker-icon"></i>
+        `;
+        marker = new AMap.Marker({ content: markerDiv, position: map.getCenter(), anchor: 'center' });
+        marker.setMap(map);
+        polyline = new AMap.Polyline({ strokeColor: "#6366f1", strokeWeight: 6, strokeOpacity: 0.35 });
+        polyline.setMap(map);
+
+        // --- CAMERA INIT ---
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                const vStream = document.getElementById('v-stream');
+                vStream.srcObject = stream;
+
+                // 将视频流绑定到小人头上的取景框
+                const markerVideo = document.getElementById('marker-video');
+                if (markerVideo) {
+                    markerVideo.srcObject = stream;
+                    markerVideo.play().catch(e => console.warn(e));
+                }
+
+                vStream.play().catch(e => console.warn(e));
+            } catch (e) {
+                console.error("Camera failed:", e);
+                postLog("Camera Access Denied");
+            }
+        }
+        // --- AUTO INITIALIZATION ON LOAD ---
+        map.on('complete', () => {
+            locate();
+            postLog("Real-time positioning activated");
+        });
+        // Fallback trace auto-boot
+        setTimeout(() => { if (!isTracking) locate(); }, 1500);
+
+        async function captureVision() {
+            const video = document.getElementById('v-stream');
+            const canvas = document.getElementById('v-canvas');
+            const btn = document.getElementById('vision-btn');
+
+            canvas.width = 400; // 稍微提质：400px
+            canvas.height = 400 * (video.videoHeight / video.videoWidth);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // 质量提回 0.7，产生约 50-100KB 的图，AI 看得更清
+            lastVisualB64 = canvas.toDataURL("image/jpeg", 0.7).split(',')[1];
+
+            if (btn) {
+                btn.classList.add('active');
+                setTimeout(() => btn.classList.remove('active'), 500);
+            }
+            postLog("Visual data synchronized");
+        }
+
+        function startLoadingCountdown() {
+            const box = document.getElementById('box');
+            if (loadingCountdownTimer) clearInterval(loadingCountdownTimer);
+            let cd = 15;
+            box.classList.add('loading-text');
+            box.innerText = `正在进行空间感知，${cd}s后进入空间剧场`;
+
+            loadingCountdownTimer = setInterval(() => {
+                cd--;
+                if (cd > 0 && box.classList.contains('loading-text')) {
+                    box.innerText = `正在进行空间感知，${cd}s后进入空间剧场`;
+                } else {
+                    clearInterval(loadingCountdownTimer);
+                }
+            }, 1000);
+        }
+
+        async function toggleLoop() {
+            if (isCoolingDown) return;
+            console.log("toggleLoop called. Current state:", { isLooping, isEngineRunning });
+            if (isLooping) {
+                stopInternal();
+            } else {
+                // Audio Warmup for Mobile
+                const player = document.getElementById('player');
+                try {
+                    player.play().catch(e => console.log("Audio warmup catch:", e));
+                    player.pause();
+                } catch (e) {
+                    console.log("Audio warmup outer catch:", e);
+                }
+
+                isLooping = true;
+                document.getElementById('loop-btn').classList.add('active');
+                document.getElementById('label-run').innerText = UI_STRINGS[currentLang].stop;
+
+                // 启动 120s 定时弹窗询问机制
+                startWanderTimer();
+
+                const box = document.getElementById('box');
+                if (box.innerText.trim() === "" || box.innerText.includes("开始漫游")) {
+                    startLoadingCountdown();
+                }
+
+                const locName = document.getElementById('current-loc').innerText;
+                console.log("Starting engine with locations:", [locName]);
+                try {
+                    const res = await fetchWithSession('/api/engine/start', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            locations: [locName],
+                            lang: currentLang,
+                            image_base64: lastVisualB64,
+                            username: currentUsername
+                        })
+                    });
+                    lastVisualB64 = null; // 发送后清除
+                    console.log("Engine start response status:", res.status);
+                    if (res.ok) {
+                        isEngineRunning = true;
+                        postLog("Spatial engine operational");
+                        pollAudio();
+                        runPositionWander();
+
+                        // 立刻触发一次完整的空间与视觉感知，不要干等 15 秒
+                        const pos = marker.getPosition();
+                        probeLocation(pos.lng, pos.lat, true);
+                    } else {
+                        const errText = await res.text();
+                        console.error("Engine start failed:", errText);
+                        postLog("Start Error: " + res.status);
+                        stopInternal();
+                    }
+                } catch (e) {
+                    console.error("Fetch error during engine start:", e);
+                    postLog("Engine Start Failed: " + e.message);
+                    stopInternal();
+                }
+            }
+        }
+
+        async function stopInternal(triggerCooldown = false) {
+            clearWanderTimer();
+
+            isLooping = false;
+            isEngineRunning = false;
+            if (traceInterval) { clearInterval(traceInterval); traceInterval = null; }
+            fetchWithSession('/api/engine/stop', { method: 'POST' });
+            document.getElementById('player').pause();
+
+            const btn = document.getElementById('loop-btn');
+            const label = document.getElementById('label-run');
+
+            btn.classList.remove('active');
+            label.innerText = UI_STRINGS[currentLang].run;
+            document.getElementById('box').classList.remove('loading-text');
+            postLog(UI_STRINGS[currentLang].sys_stopped);
+
+            if (triggerCooldown) {
+                startCooldown();
+            }
+        }
+
+        function startCooldown() {
+            isCoolingDown = true;
+            const btn = document.getElementById('loop-btn');
+            const label = document.getElementById('label-run');
+
+            btn.disabled = true;
+            btn.style.opacity = "0.5";
+            btn.style.cursor = "not-allowed";
+
+            let timeLeft = 10;
+            label.innerText = `${UI_STRINGS[currentLang].cooling} ${timeLeft}s`;
+
+            cooldownTimer = setInterval(() => {
+                timeLeft--;
+                if (timeLeft <= 0) {
+                    clearInterval(cooldownTimer);
+                    isCoolingDown = false;
+                    btn.disabled = false;
+                    btn.style.opacity = "1";
+                    btn.style.cursor = "pointer";
+                    label.innerText = UI_STRINGS[currentLang].run;
+                } else {
+                    label.innerText = `${UI_STRINGS[currentLang].cooling} ${timeLeft}s`;
+                }
+            }, 1000);
+        }
+
+        let chunkIndex = 0;
+        async function pollAudio() {
+            if (!isLooping || !isEngineRunning) return;
+            try {
+                const startPull = Date.now();
+                const res = await fetchWithSession('/api/engine/pull');
+                const data = await res.json();
+                if (data.audio) {
+                    document.getElementById('stat-latency').innerText = (Date.now() - startPull);
+                    // 文本到来时，清除 loading 状态
+                    const box = document.getElementById('box');
+                    if (box.classList.contains('loading-text')) {
+                        box.innerText = "";
+                        box.classList.remove('loading-text');
+                        if (loadingCountdownTimer) clearInterval(loadingCountdownTimer);
+                    }
+
+                    // DOM Management: Limit number of spans to 50 to prevent lag
+                    if (box.children.length > 50) {
+                        for (let i = 0; i < 10; i++) {
+                            if (box.firstChild) box.removeChild(box.firstChild);
+                        }
+                    }
+
+                    const span = document.createElement('span');
+                    span.id = `line-${chunkIndex}`;
+                    span.className = 'narrative-line';
+                    span.innerText = data.text + " ";
+                    box.appendChild(span);
+                    data.id = chunkIndex;
+                    audioQueue.push(data);
+                    if (!isAudioPlaying) playNextAudio();
+                    chunkIndex++;
+                    pollAudio();
+                } else { setTimeout(pollAudio, 1000); }
+            } catch (e) { setTimeout(pollAudio, 2000); }
+        }
+
+        // Helper: Base64 to Blob
+        function base64ToBlob(base64, mimeType) {
+            const byteCharacters = atob(base64);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+            return new Blob([byteArray], { type: mimeType });
+        }
+
+        function playNextAudio() {
+            if (audioQueue.length === 0) { isAudioPlaying = false; return; }
+            isAudioPlaying = true;
+            const item = audioQueue.shift();
+            document.querySelectorAll('.narrative-line').forEach(el => el.classList.remove('active'));
+            const activeLine = document.getElementById(`line-${item.id}`);
+            if (activeLine) { activeLine.classList.add('active'); activeLine.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+
+            const player = document.getElementById('player');
+            const audioBlob = base64ToBlob(item.audio, "audio/mp3");
+            const audioUrl = URL.createObjectURL(audioBlob);
+            player.src = audioUrl;
+
+            player.onended = () => {
+                URL.revokeObjectURL(audioUrl);
+                playNextAudio();
+            };
+
+            const playPromise = player.play();
+            if (playPromise !== undefined) {
+                playPromise.catch(error => {
+                    console.error("Mobile playback prevented:", error);
+                    isAudioPlaying = false;
+                });
+            }
+        }
+
+        async function runPositionWander() {
+            if (!isLooping) return;
+
+            // 拿到当前动态坐标
+            const p = marker.getPosition();
+
+            console.log("📡 [SENSING] 触发 15s 大循环感知 (坐标 + 视觉)");
+
+            // 🚀 这里是核心修改：
+            // 调用 probeLocation，第三个参数传 true 代表“带着照片一起发”
+            // 这会自动触发后端的 asyncio.gather 并发处理
+            await probeLocation(p.lng, p.lat, true);
+
+            // 设定下一次循环
+            setTimeout(runPositionWander, 15000);
+        }
+
+        let geoPollInterval = null;
+        let globalGeo = null;
+
+        function locate() {
+            const btn = document.querySelector('.tool-btn[onclick="locate()"]');
+            isTracking = !isTracking; // 每次点击翻转状态
+
+            AMap.plugin('AMap.Geolocation', function () {
+                if (!globalGeo) {
+                    globalGeo = new AMap.Geolocation({
+                        enableHighAccuracy: true,
+                        timeout: 5000, // 强制获取最新鲜卫星信号，不使用短超时
+                        maximumAge: 0, // 禁用缓存，每次获取必须是最新的物理坐标
+                        noIpLocate: 1, // 关闭 IP 定位以防漂移
+                        convert: true
+                    });
+                }
+
+                if (isTracking) {
+                    btn.classList.add('active');
+                    postLog("Mode: GPS Tracking (Active)");
+
+                    // 第一次先强拉一次，防止傻等
+                    globalGeo.getCurrentPosition((status, res) => {
+                        if (status === 'complete') update(res.position.lng, res.position.lat);
+                    });
+
+                    // 采用递归调用替代 setInterval，避免请求堆积导致浏览器挂起（20s延迟现象）
+                    function pollLocation() {
+                        if (!isTracking) return; // 如果已经切回虚拟模式则终止轮询
+
+                        globalGeo.getCurrentPosition((status, res) => {
+                            if (status === 'complete') {
+                                update(res.position.lng, res.position.lat);
+                                postLog("GPS: Location synced");
+                            } else {
+                                postLog("GPS: Sync delayed, retrying...");
+                            }
+
+                            // 无论成功失败，都在 3 秒后发起下一次拉取
+                            geoPollInterval = setTimeout(pollLocation, 2000);
+                        });
+                    }
+
+                    // 开启严格的 3秒 心跳轮询
+                    if (geoPollInterval) clearTimeout(geoPollInterval);
+                    pollLocation();
+
+                    // 唤醒盲查巡逻员
+                    startTraceRecordingLocal();
+                } else {
+                    btn.classList.remove('active');
+                    postLog("Mode: Manual Navigation (Off)");
+
+                    // 彻底关掉轮询定位，把小人的控制权完全交给你的鼠标（手指）
+                    if (geoPollInterval !== null) {
+                        clearTimeout(geoPollInterval);
+                        geoPollInterval = null;
+                    }
+
+                    // 即使是上帝模式，盲查巡逻员也必须上班，不然不触发剧本
+                    startTraceRecordingLocal();
+                }
+            });
+        }
+
+        function showPerceptionHalo(lng, lat) {
+            const div = document.createElement('div');
+            div.className = 'perception-halo';
+            const rippleMarker = new AMap.Marker({
+                content: div,
+                position: [lng, lat],
+                anchor: 'center',
+                offset: new AMap.Pixel(0, 0),
+                zIndex: 5
+            });
+            rippleMarker.setMap(map);
+            // 3秒后移除 Marker，与动画时长匹配
+            setTimeout(() => rippleMarker.setMap(null), 3000);
+        }
+
+        async function logTrace(lng, lat) {
+            if (!isLooping) return;
+            const sensingData = { address: document.getElementById('current-loc').innerText };
+            try {
+                // [DATA POOL] 3秒频被动轨迹，仅用于存证分析，不触发叙事
+                await fetchWithSession('/api/record/trace', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        latitude: lat,
+                        longitude: lng,
+                        timestamp: Date.now() / 1000,
+                        session_id: SESSION_ID,
+                        sensing_data: sensingData,
+                        username: currentUsername
+                    })
+                });
+            } catch (e) {
+                console.warn("Trace log error:", e);
+            }
+        }
+
+        async function probeLocation(lng, lat, withVision = false) {
+            if (!isLooping) return;
+
+            let currentImage = null;
+            if (withVision) {
+                await captureVision();
+                currentImage = lastVisualB64;
+                lastVisualB64 = null;
+            }
+
+            const sensingData = {
+                address: document.getElementById('current-loc').innerText,
+                pois: []
+            };
+
+            try {
+                // [PIPELINE] 15秒频主动感知，触发完整叙事工作流
+                const res = await fetchWithSession('/api/perception/detect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        latitude: lat,
+                        longitude: lng,
+                        timestamp: Date.now() / 1000,
+                        session_id: SESSION_ID,
+                        sensing_data: sensingData,
+                        image_base64: currentImage,
+                        username: currentUsername
+                    })
+                });
+                const data = await res.json();
+
+                if (data.polygons && data.polygons.length > 0) {
+                    showPerceptionHalo(lng, lat);
+
+                    // 🔮 [核心联动]：接收端点坐标并显影
+                    if (data.poi_coords && data.poi_coords.length > 0) {
+                        data.poi_coords.forEach(coord => {
+                            showPOIHighlight(coord[0], coord[1]);
+                        });
+                    }
+                }
+                postLog("POI identified: " + data.poi);
+                if (data.visual) postLog("Context: " + data.visual);
+            } catch (e) {
+                console.error("Detection error:", e);
+            }
+        }
+
+        // 🎯 新增：POI 坐标高亮显影逻辑
+        function showPOIHighlight(lng, lat) {
+            // 清理旧的高亮
+            poiHighlightMarkers.forEach(m => m.setMap(null));
+            poiHighlightMarkers = [];
+
+            const div = document.createElement('div');
+            div.className = 'poi-highlight';
+            const marker = new AMap.Marker({
+                content: div,
+                position: [lng, lat],
+                anchor: 'center',
+                zIndex: 10
+            });
+            marker.setMap(map);
+            poiHighlightMarkers.push(marker);
+
+            // 8 秒后自动变暗消失，像幽灵一样
+            setTimeout(() => {
+                marker.setMap(null);
+            }, 8000);
+        }
+
+        let pulseCount = 0;
+        function startTraceRecordingLocal() {
+            if (traceInterval) return;
+
+            traceInterval = setInterval(() => {
+                // 读取器彻底解耦：只负责读取地图上那个蓝色小人的坐标
+                // 它绝对不去纠结小人是 GPS 跟着手机走过去的，还是被你用鼠标戳过去的。
+                const pos = marker.getPosition();
+                pulseCount++;
+
+                // 把当前小人的位置静默发给服务器做足迹存证 (3秒/次)
+                logTrace(pos.lng, pos.lat);
+
+                // 每抵达 15 秒节点，唤醒大模型感知与叙事引擎
+                if (pulseCount % 5 === 0) {
+                    console.log("🔥 [PIPELINE] 15秒循环节点：启动空间感知与叙事剧场...");
+                    probeLocation(pos.lng, pos.lat, true);
+                    pulseCount = 0;
+                }
+            }, 3000);
+        }
+
+        let lastAvatarLng = null;
+        let lastAvatarLat = null;
+
+        let currentCubeRotation = "rotateX(-20deg) rotateY(45deg)"; // 默认斜视角
+        function updateAvatarDirection(lng, lat) {
+            if (lastAvatarLng !== null && lastAvatarLat !== null) {
+                const cube = document.getElementById('avatar-3d-model');
+                if (!cube) return;
+                const dx = lng - lastAvatarLng;
+                const dy = lat - lastAvatarLat;
+                if (Math.abs(dx) > 0.00002 || Math.abs(dy) > 0.00002) {
+                    if (dy > 0 && dx > 0) currentCubeRotation = "rotateX(-20deg) rotateY(45deg)"; // NE
+                    else if (dy < 0 && dx > 0) currentCubeRotation = "rotateX(-20deg) rotateY(135deg)"; // SE
+                    else if (dy < 0 && dx < 0) currentCubeRotation = "rotateX(-20deg) rotateY(225deg)"; // SW
+                    else if (dy > 0 && dx < 0) currentCubeRotation = "rotateX(-20deg) rotateY(315deg)"; // NW
+                    
+                    cube.style.transform = currentCubeRotation;
+                }
+            }
+            lastAvatarLng = lng;
+            lastAvatarLat = lat;
+        }
+
+        function update(lng, lat) {
+            const pos = [lng, lat];
+
+            updateAvatarDirection(lng, lat);
+            // 恢复定位：使用 setPosition 防止混用 manual click 时出现乱跑/找不回定位点的问题
+            marker.setPosition(pos);
+
+            path.push(pos);
+            polyline.setPath(path);
+
+            // 🎯 新增：如果处于自由模式（未追踪），则不控制视角强制回去
+            if (isTracking) {
+                // 地图平移本身会有默认的缓动效果
+                map.panTo(pos);
+            }
+
+            // 实时地址解析
+            geocoder.getAddress(pos, (status, result) => {
+                if (status === 'complete' && result.regeocode) {
+                    const comp = result.regeocode.addressComponent;
+                    let name = comp.neighborhood || comp.building || comp.street || "未知地点";
+                    if (result.regeocode.pois && result.regeocode.pois.length > 0) name = result.regeocode.pois[0].name;
+                    document.getElementById('current-loc').innerText = name;
+                    if (recentLocations[0] !== name) {
+                        recentLocations.unshift(name);
+                        if (recentLocations.length > 4) recentLocations.pop();
+                        renderTrackPath();
+                    }
+                }
+            });
+
+            // DELETED: Removed automatic probeLocation(lng, lat) here. 
+            // It was firing without vision every time the marker moved, overriding the 15s visual pulse!
+        }
+
+        function renderTrackPath() {
+            const container = document.getElementById('track-path');
+            container.innerHTML = recentLocations.slice(1, 4).map(t => `<span class="track-node">${t}</span>`).join(' / ');
+        }
+
+        function postLog(msg) {
+            const logs = document.getElementById('mini-logs');
+            logs.innerHTML = `> ${msg}<br>` + logs.innerHTML.split('<br>').slice(0, 3).join('<br>');
+        }
+
+        function clearTracks() { path = []; recentLocations = []; polyline.setPath([]); document.getElementById('track-path').innerHTML = ''; postLog("Tracks Cleared"); }
+        map.on('click', (e) => update(e.lnglat.getLng(), e.lnglat.getLat()));
+
+        // Optimized cleanup with keepalive
+        window.addEventListener('beforeunload', () => {
+            if (isLooping) {
+                fetch('/api/engine/stop', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Session-ID': SESSION_ID
+                    },
+                    keepalive: true
+                });
+            }
+        });
+    </script>
+</body>
+
+</html>
